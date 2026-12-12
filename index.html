@@ -1,0 +1,415 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>CertiChain – DApp Registro Inmutable de Títulos Académicos</title>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/ethers/6.13.5/ethers.umd.min.js"></script>
+  <style>
+    :root {
+      --bg: #0f172a;
+      --card: #1e293b;
+      --border: #334155;
+      --text: #f8fafc;
+      --muted: #94a3b8;
+      --primary: #3b82f6;
+      --primary-hover: #2563eb;
+      --success: #10b981;
+      --danger: #ef4444;
+      --warning: #f59e0b;
+    }
+    * { box-sizing: border-box; font-family: 'Segoe UI', system-ui, sans-serif; }
+    body { margin: 0; background: var(--bg); color: var(--text); padding: 24px; line-height: 1.5; }
+    .container { max-width: 1120px; margin: 0 auto; }
+    header { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 16px; border-bottom: 1px solid var(--border); padding-bottom: 16px; margin-bottom: 24px; }
+    h1 { margin: 0; font-size: 1.5rem; }
+    h2 { margin-top: 0; font-size: 1.15rem; color: #e2e8f0; border-bottom: 1px solid var(--border); padding-bottom: 8px; }
+    .subtitle { color: var(--muted); font-size: 0.9rem; margin: 4px 0 0; }
+    .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(340px, 1fr)); gap: 20px; margin-bottom: 20px; }
+    .card { background: var(--card); border: 1px solid var(--border); border-radius: 12px; padding: 20px; }
+    .badge { display: inline-block; padding: 4px 10px; border-radius: 999px; font-size: 0.8rem; font-weight: 600; }
+    .badge-owner { background: rgba(16, 185, 129, 0.2); color: #34d399; border: 1px solid #059669; }
+    .badge-public { background: rgba(59, 130, 246, 0.2); color: #60a5fa; border: 1px solid #2563eb; }
+    .badge-warn { background: rgba(245, 158, 11, 0.2); color: #fbbf24; border: 1px solid #d97706; }
+    .badge-err { background: rgba(239, 68, 68, 0.2); color: #f87171; border: 1px solid #dc2626; }
+    label { display: block; font-size: 0.85rem; color: var(--muted); margin: 10px 0 4px; }
+    input, textarea { width: 100%; padding: 10px 12px; border-radius: 8px; border: 1px solid var(--border); background: #0f172a; color: var(--text); font-size: 0.9rem; }
+    input:focus { outline: 2px solid var(--primary); border-color: transparent; }
+    .row { display: flex; gap: 10px; flex-wrap: wrap; align-items: center; }
+    button { background: var(--primary); color: #fff; border: none; padding: 10px 16px; border-radius: 8px; font-weight: 600; cursor: pointer; font-size: 0.9rem; transition: background 0.15s; }
+    button:hover { background: var(--primary-hover); }
+    button:disabled { opacity: 0.5; cursor: not-allowed; }
+    .btn-secondary { background: #334155; }
+    .btn-secondary:hover { background: #475569; }
+    .btn-success { background: #059669; }
+    .btn-success:hover { background: #047857; }
+    .btn-danger { background: #dc2626; }
+    .btn-danger:hover { background: #b91c1c; }
+    .mono { font-family: Consolas, monospace; font-size: 0.82rem; word-break: break-all; }
+    .status-box { background: #0f172a; border: 1px solid var(--border); border-radius: 8px; padding: 12px; margin-top: 12px; font-size: 0.88rem; }
+    .terms-list { margin: 8px 0 12px; padding-left: 18px; font-size: 0.86rem; color: #cbd5e1; }
+    .terms-list li { margin-bottom: 6px; }
+    .log-item { border-left: 3px solid var(--primary); padding: 8px 12px; background: #0f172a; border-radius: 0 8px 8px 0; margin-bottom: 8px; font-size: 0.84rem; }
+    .log-item.revoked { border-left-color: var(--danger); }
+    .small { font-size: 0.8rem; color: var(--muted); }
+  </style>
+</head>
+<body>
+  <div class="container">
+    <header>
+      <div>
+        <h1>CertiChain – Registro Inmutable de Títulos Académicos</h1>
+        <p class="subtitle">DApp EVM (BCY0010) · Credenciales no transferibles (modelo SBT) · Privacidad Off-Chain + Hash On-Chain</p>
+      </div>
+      <div class="row">
+        <button id="btnConnect">1. Conectar MetaMask</button>
+        <button id="btnSignTerms" class="btn-success" disabled>2. Firmar Inicio (ECDSA)</button>
+      </div>
+    </header>
+
+    <!-- Estado del contrato, participantes y términos -->
+    <div class="grid">
+      <div class="card">
+        <h2>Estado Actual y Participantes (IE4 / IE5)</h2>
+        <label for="contractAddress">Dirección del Smart Contract desplegado</label>
+        <div class="row">
+          <input id="contractAddress" class="mono" value="0x5FbDB2315678afecb367f032d93F642f64180aa3" />
+          <button id="btnLoadContract" class="btn-secondary">Cargar</button>
+        </div>
+        <div class="status-box">
+          <div><strong>Red:</strong> <span id="netInfo">No conectada</span></div>
+          <div><strong>Wallet conectada:</strong> <span id="walletInfo" class="mono">-</span></div>
+          <div><strong>Rol detectado:</strong> <span id="roleBadge" class="badge badge-warn">Sin conexión</span></div>
+          <div><strong>Institución (Owner):</strong> <span id="ownerInfo" class="mono">-</span></div>
+          <div><strong>Firma de inicio:</strong> <span id="sigStatus" class="mono">Pendiente de firma digital</span></div>
+        </div>
+      </div>
+
+      <div class="card">
+        <h2>Términos y Condiciones del Acuerdo (Lógica On-Chain)</h2>
+        <ul class="terms-list">
+          <li><strong>Participantes:</strong> Institución emisora (<code>onlyOwner</code>), Egresado titular (<code>studentWallet</code>) y Terceros validadores (consulta pública <code>view</code>).</li>
+          <li><strong>No duplicidad y modelo Soulbound (IE6):</strong> Cada credencial queda ligada permanentemente a la wallet pública del egresado y no es transferible.</li>
+          <li><strong>Privacidad (Ley N° 19.628):</strong> El contrato registra el hash criptográfico <code>keccak256</code> del diploma; los antecedentes sensibles se resguardan <em>off-chain</em>.</li>
+          <li><strong>Revocación lógica (IE4):</strong> Ante fraude o error administrativo, el estado pasa a <code>activo = false</code> preservando la trazabilidad histórica.</li>
+        </ul>
+        <p class="small">Haz clic en <strong>"Firmar Inicio (ECDSA)"</strong> para registrar tu firma digital con llave privada antes de ejecutar transacciones de escritura.</p>
+      </div>
+    </div>
+
+    <!-- Operaciones principales -->
+    <div class="grid">
+      <!-- Emisión + Oráculo -->
+      <div class="card">
+        <h2>Emitir Certificado (Solo Institución / Owner)</h2>
+        <p class="small">Genera el hash <code>keccak256</code> en el navegador y valida el egreso mediante el Oráculo Académico antes de firmar la transacción.</p>
+
+        <label for="emitWallet">Wallet pública del egresado (studentWallet)</label>
+        <input id="emitWallet" class="mono" placeholder="0x70997970C51812dc3A010C7d01b50e0d17dc79C8" />
+
+        <div class="row">
+          <div style="flex:1">
+            <label for="emitId">Folio / ID Certificado (uint256)</label>
+            <input id="emitId" type="number" min="1" value="101" />
+          </div>
+          <div style="flex:1">
+            <label for="emitRut">RUT Egresado (solo para hash off-chain)</label>
+            <input id="emitRut" placeholder="18.456.789-K" />
+          </div>
+        </div>
+
+        <label for="emitName">Nombre del graduado / Referencia</label>
+        <input id="emitName" placeholder="Juan Perez" />
+
+        <label for="emitCareer">Carrera / Título (usado para el hash del diploma)</label>
+        <input id="emitCareer" placeholder="Ingeniería en Informática - Duoc UC 2026" />
+
+        <label for="emitHash">Hash criptográfico del diploma (bytes32 – IE2)</label>
+        <div class="row">
+          <input id="emitHash" class="mono" placeholder="Presiona Calcular Hash..." readonly />
+          <button id="btnCalcHash" class="btn-secondary" type="button">Calcular Hash</button>
+        </div>
+
+        <div class="status-box" style="margin-bottom:12px;">
+          <div class="row" style="justify-content:space-between;">
+            <span><strong>Oráculo Académico (IE9):</strong> <span id="oracleStatus">Sin verificar</span></span>
+            <button id="btnOracle" class="btn-secondary" type="button">Consultar Oráculo MINEDUC</button>
+          </div>
+          <div class="small" style="margin-top:6px;">Simula la verificación externa de cumplimiento de malla y acta de titulación previa a la emisión on-chain.</div>
+        </div>
+
+        <button id="btnEmit" style="width:100%;" disabled>Emitir Certificado en Blockchain</button>
+        <div id="emitFeedback" class="status-box" style="display:none;"></div>
+      </div>
+
+      <!-- Verificación + Revocación -->
+      <div class="card">
+        <h2>Verificar Certificado (Acceso Público – Sin Gas)</h2>
+        <label for="verifyWallet">Wallet pública a consultar</label>
+        <input id="verifyWallet" class="mono" placeholder="0x70997970C51812dc3A010C7d01b50e0d17dc79C8" />
+
+        <label for="verifyExpectedHash">Opcional: Hash esperado del diploma para cotejar integridad</label>
+        <input id="verifyExpectedHash" class="mono" placeholder="0x... (opcional)" />
+
+        <button id="btnVerify" class="btn-success" style="width:100%; margin-top:12px;">Verificar en Blockchain</button>
+        <div id="verifyResult" class="status-box" style="display:none;"></div>
+
+        <h2 style="margin-top:24px;">Invalidar Certificado (Solo Owner)</h2>
+        <p class="small">Cambia el estado lógico a <code>activo = false</code> sin borrar el historial inmutable del bloque original.</p>
+        <label for="revokeWallet">Wallet del certificado a revocar</label>
+        <input id="revokeWallet" class="mono" placeholder="0x70997970C51812dc3A010C7d01b50e0d17dc79C8" />
+        <button id="btnRevoke" class="btn-danger" style="width:100%; margin-top:12px;" disabled>Invalidar Certificado</button>
+        <div id="revokeFeedback" class="status-box" style="display:none;"></div>
+      </div>
+    </div>
+
+    <!-- Registro de eventos on-chain -->
+    <div class="card">
+      <div class="row" style="justify-content:space-between; margin-bottom:10px;">
+        <h2 style="margin:0; border:none; padding:0;">Trazabilidad On-Chain (Eventos del Contrato)</h2>
+        <button id="btnRefreshEvents" class="btn-secondary">Actualizar Eventos</button>
+      </div>
+      <div id="eventsList" class="small">Conecta tu wallet y carga el contrato para ver los eventos emitidos.</div>
+    </div>
+  </div>
+
+  <script>
+    const ABI = [
+      "function owner() view returns (address)",
+      "function emitirCertificado(address studentWallet, uint256 idCertificado, string nombreGraduado, bytes32 hashContenido)",
+      "function invalidarCertificado(address studentWallet)",
+      "function verificarCertificado(address studentWallet) view returns (uint256 idCertificado, string nombreGraduado, bytes32 hashContenido, bool activo)",
+      "function certificados(address) view returns (uint256 idCertificado, string nombreGraduado, bytes32 hashContenido, bool activo)",
+      "event CertificadoEmitido(address indexed studentWallet, uint256 idCertificado, bytes32 hashContenido)",
+      "event CertificadoInvalidado(address indexed studentWallet, uint256 idCertificado)"
+    ];
+
+    let provider = null;
+    let signer = null;
+    let contract = null;
+    let currentAccount = null;
+    let contractOwner = null;
+    let termsSigned = false;
+    let oracleApproved = false;
+
+    const $ = (id) => document.getElementById(id);
+
+    function formatError(err) {
+      return err?.reason || err?.shortMessage || err?.info?.error?.message || err?.message || String(err);
+    }
+
+    function updateActionButtons() {
+      const isOwner = currentAccount && contractOwner && currentAccount.toLowerCase() === contractOwner.toLowerCase();
+      $("btnEmit").disabled = !(contract && isOwner && termsSigned && oracleApproved);
+      $("btnRevoke").disabled = !(contract && isOwner && termsSigned);
+    }
+
+    async function loadContract() {
+      if (!signer) {
+        alert("Primero conecta tu wallet MetaMask.");
+        return;
+      }
+      const addr = $("contractAddress").value.trim();
+      if (!ethers.isAddress(addr)) {
+        alert("Dirección de contrato inválida.");
+        return;
+      }
+      try {
+        contract = new ethers.Contract(addr, ABI, signer);
+        contractOwner = await contract.owner();
+        $("ownerInfo").textContent = contractOwner;
+
+        const isOwner = currentAccount.toLowerCase() === contractOwner.toLowerCase();
+        $("roleBadge").textContent = isOwner ? "Institución Emisora (Owner)" : "Tercero Validador / Egresado";
+        $("roleBadge").className = "badge " + (isOwner ? "badge-owner" : "badge-public");
+
+        updateActionButtons();
+        await loadEvents();
+      } catch (err) {
+        alert("No se pudo leer el contrato en esa dirección. Verifica que la red de MetaMask coincida con el despliegue.\n\nDetalle: " + formatError(err));
+      }
+    }
+
+    async function connectWallet() {
+      if (!window.ethereum) {
+        alert("MetaMask no está detectado. Instálalo en tu navegador y abre esta página mediante un servidor HTTP local (ej. npx http-server).");
+        return;
+      }
+      try {
+        provider = new ethers.BrowserProvider(window.ethereum);
+        await provider.send("eth_requestAccounts", []);
+        signer = await provider.getSigner();
+        currentAccount = await signer.getAddress();
+        const network = await provider.getNetwork();
+
+        $("walletInfo").textContent = currentAccount;
+        $("netInfo").textContent = `${network.name} (Chain ID: ${network.chainId.toString()})`;
+        $("btnSignTerms").disabled = false;
+        termsSigned = false;
+        $("sigStatus").textContent = "Pendiente de firma digital";
+
+        await loadContract();
+      } catch (err) {
+        alert("Error al conectar wallet: " + formatError(err));
+      }
+    }
+
+    async function signTerms() {
+      if (!signer) return;
+      try {
+        const message = `Acepto los términos de operación de CertiChain (BCY0010).\nCuenta: ${currentAccount}\nFecha: ${new Date().toISOString()}`;
+        const signature = await signer.signMessage(message);
+        termsSigned = true;
+        $("sigStatus").textContent = `Firmado OK (${signature.slice(0, 18)}...${signature.slice(-10)})`;
+        updateActionButtons();
+      } catch (err) {
+        alert("Firma cancelada o fallida: " + formatError(err));
+      }
+    }
+
+    function calculateHash() {
+      const id = $("emitId").value.trim();
+      const rut = $("emitRut").value.trim();
+      const name = $("emitName").value.trim();
+      const career = $("emitCareer").value.trim();
+      if (!id || !name) {
+        alert("Ingresa al menos el Folio/ID y el Nombre del graduado para calcular el hash.");
+        return;
+      }
+      const payload = `${rut}|${name}|${career}|${id}`;
+      const hash = ethers.keccak256(ethers.toUtf8Bytes(payload));
+      $("emitHash").value = hash;
+    }
+
+    function simulateOracle() {
+      const wallet = $("emitWallet").value.trim();
+      const id = $("emitId").value.trim();
+      if (!ethers.isAddress(wallet) || !id) {
+        alert("Ingresa una wallet válida y un folio antes de consultar el oráculo.");
+        return;
+      }
+      $("oracleStatus").textContent = "Consultando registro académico...";
+      setTimeout(() => {
+        oracleApproved = true;
+        $("oracleStatus").innerHTML = `<span class="badge badge-owner">Egreso validado (Acta #${id})</span>`;
+        updateActionButtons();
+      }, 500);
+    }
+
+    async function emitCertificate() {
+      const feedback = $("emitFeedback");
+      feedback.style.display = "block";
+      try {
+        const studentWallet = $("emitWallet").value.trim();
+        const id = BigInt($("emitId").value.trim());
+        const name = $("emitName").value.trim();
+        const hash = $("emitHash").value.trim();
+
+        if (!hash) {
+          feedback.textContent = "Primero presiona 'Calcular Hash'.";
+          return;
+        }
+
+        feedback.textContent = "Esperando firma de transacción en MetaMask...";
+        const tx = await contract.emitirCertificado(studentWallet, id, name, hash);
+        feedback.innerHTML = `Transacción enviada: <span class="mono">${tx.hash}</span>. Esperando confirmación...`;
+        const receipt = await tx.wait();
+
+        feedback.innerHTML = `<span class="badge badge-owner">Emitido</span><br><strong>Bloque:</strong> #${receipt.blockNumber}<br><strong>Tx Hash:</strong> <span class="mono">${receipt.hash}</span><br><strong>Gas usado:</strong> ${receipt.gasUsed.toString()}`;
+        $("verifyWallet").value = studentWallet;
+        $("revokeWallet").value = studentWallet;
+        await loadEvents();
+      } catch (err) {
+        feedback.innerHTML = `<span class="badge badge-err">Error</span> ${formatError(err)}`;
+      }
+    }
+
+    async function verifyCertificate() {
+      const box = $("verifyResult");
+      box.style.display = "block";
+      if (!contract) {
+        box.textContent = "Conecta MetaMask y carga el contrato primero.";
+        return;
+      }
+      const studentWallet = $("verifyWallet").value.trim();
+      const expectedHash = $("verifyExpectedHash").value.trim();
+      try {
+        const [id, name, hash, activo] = await contract.verificarCertificado(studentWallet);
+        let integrityHtml = "";
+        if (expectedHash) {
+          const match = expectedHash.toLowerCase() === hash.toLowerCase();
+          integrityHtml = `<br><strong>Cotejo de integridad:</strong> ${match ? '<span class="badge badge-owner">Coincide 100%</span>' : '<span class="badge badge-err">Alterado / No coincide</span>'}`;
+        }
+        box.innerHTML = `
+          <span class="badge badge-owner">CERTIFICADO VÁLIDO</span><br>
+          <strong>Folio:</strong> ${id.toString()}<br>
+          <strong>Graduado:</strong> ${name}<br>
+          <strong>Hash On-Chain:</strong> <span class="mono">${hash}</span><br>
+          <strong>Activo:</strong> ${activo}${integrityHtml}
+        `;
+      } catch (err) {
+        box.innerHTML = `<span class="badge badge-err">NO VÁLIDO / REVOCADO</span><br>${formatError(err)}`;
+      }
+    }
+
+    async function revokeCertificate() {
+      const feedback = $("revokeFeedback");
+      feedback.style.display = "block";
+      try {
+        const studentWallet = $("revokeWallet").value.trim();
+        feedback.textContent = "Esperando firma de revocación en MetaMask...";
+        const tx = await contract.invalidarCertificado(studentWallet);
+        const receipt = await tx.wait();
+        feedback.innerHTML = `<span class="badge badge-err">Revocado (activo = false)</span><br><strong>Bloque:</strong> #${receipt.blockNumber}<br><strong>Tx Hash:</strong> <span class="mono">${receipt.hash}</span>`;
+        await loadEvents();
+      } catch (err) {
+        feedback.innerHTML = `<span class="badge badge-err">Error</span> ${formatError(err)}`;
+      }
+    }
+
+    async function loadEvents() {
+      if (!contract) return;
+      try {
+        const emitted = await contract.queryFilter(contract.filters.CertificadoEmitido(), 0, "latest");
+        const revoked = await contract.queryFilter(contract.filters.CertificadoInvalidado(), 0, "latest");
+
+        const all = [
+          ...emitted.map(e => ({ type: "EMITIDO", block: e.blockNumber, tx: e.transactionHash, wallet: e.args.studentWallet, id: e.args.idCertificado.toString(), hash: e.args.hashContenido })),
+          ...revoked.map(e => ({ type: "INVALIDADO", block: e.blockNumber, tx: e.transactionHash, wallet: e.args.studentWallet, id: e.args.idCertificado.toString(), hash: null }))
+        ].sort((a, b) => b.block - a.block);
+
+        if (all.length === 0) {
+          $("eventsList").innerHTML = "Aún no existen eventos registrados en este contrato.";
+          return;
+        }
+
+        $("eventsList").innerHTML = all.map(ev => `
+          <div class="log-item ${ev.type === 'INVALIDADO' ? 'revoked' : ''}">
+            <strong>[${ev.type}]</strong> Bloque #${ev.block} · Folio #${ev.id}<br>
+            <strong>Wallet:</strong> <span class="mono">${ev.wallet}</span><br>
+            ${ev.hash ? `<strong>Hash:</strong> <span class="mono">${ev.hash}</span><br>` : ""}
+            <strong>Tx:</strong> <span class="mono">${ev.tx}</span>
+          </div>
+        `).join("");
+      } catch (err) {
+        $("eventsList").textContent = "No se pudieron cargar los eventos: " + formatError(err);
+      }
+    }
+
+    $("btnConnect").addEventListener("click", connectWallet);
+    $("btnLoadContract").addEventListener("click", loadContract);
+    $("btnSignTerms").addEventListener("click", signTerms);
+    $("btnCalcHash").addEventListener("click", calculateHash);
+    $("btnOracle").addEventListener("click", simulateOracle);
+    $("btnEmit").addEventListener("click", emitCertificate);
+    $("btnVerify").addEventListener("click", verifyCertificate);
+    $("btnRevoke").addEventListener("click", revokeCertificate);
+    $("btnRefreshEvents").addEventListener("click", loadEvents);
+
+    if (window.ethereum) {
+      window.ethereum.on("accountsChanged", () => connectWallet());
+      window.ethereum.on("chainChanged", () => window.location.reload());
+    }
+  </script>
+</body>
+</html>
